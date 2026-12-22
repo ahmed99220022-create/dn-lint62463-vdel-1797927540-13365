@@ -1,0 +1,139 @@
+name: lint62463-verify
+on: [push]
+permissions:
+  contents: read
+jobs:
+  lint-count:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: backend
+      - name: Full eslint JSON count (backend + root parts of npm run lint)
+        run: |
+          set +e
+          cd backend
+          ./node_modules/.bin/eslint "{src,test}/**/*.ts" "tools/**/*.{js,mjs}" eslint.config.mjs -f json -o /tmp/eslint-backend.json
+          echo "backend eslint exit=$?"
+          cd ..
+          backend/node_modules/.bin/eslint eslint.config.mjs frontend/sw.js "tools/**/*.mjs" "load/**/*.{js,mjs}" "perf-evidence/**/*.{mjs,cjs}" -f json -o /tmp/eslint-root.json
+          echo "root eslint exit=$?"
+          node tools/lint-frontend-inline.mjs > /tmp/inline-lint.log 2>&1
+          echo "inline exit=$?"
+          tail -n 5 /tmp/inline-lint.log
+          node -e '
+            const fs=require("fs");
+            for (const [name,f] of [["backend","/tmp/eslint-backend.json"],["root","/tmp/eslint-root.json"]]) {
+              const r=JSON.parse(fs.readFileSync(f,"utf8"));
+              let e=0,w=0,files=0; const byRule={}, byFile=[];
+              for (const x of r){ e+=x.errorCount; w+=x.warningCount; if(x.errorCount+x.warningCount>0){files++; byFile.push([x.errorCount+x.warningCount,x.filePath.replace(process.cwd()+"/","")]);} for(const m of x.messages){byRule[m.ruleId||"(fatal)"]=(byRule[m.ruleId||"(fatal)"]||0)+1;} }
+              console.log(`ESLINT_${name.toUpperCase()} errors=${e} warnings=${w} problems=${e+w} files_with_problems=${files} files_linted=${r.length}`);
+              console.log("TOP_RULES "+JSON.stringify(Object.entries(byRule).sort((a,b)=>b[1]-a[1]).slice(0,15)));
+              console.log("TOP_FILES "+JSON.stringify(byFile.sort((a,b)=>b[0]-a[0]).slice(0,25)));
+            }
+          ' | tee /tmp/lint-summary.txt
+      - name: Chain files (f3771ec9..62463cec) must be zero
+        run: |
+          set +e
+          cd backend
+          ./node_modules/.bin/eslint src/admin/admin.module.ts src/backup/backup-restore.ts src/catalog/catalog.module.ts src/commerce/commerce.module.ts src/coverage-screens-fix-frontend.spec.ts src/coverage-seed.spec.ts src/depths-fix-20261221.spec.ts src/finance/finance.module.ts src/jobs/jobs.module.ts src/offline-queue.spec.ts src/ops/ops.module.ts src/people/people.module.ts src/people/subscription-scheduler.service.ts src/phase3-team-c-scale.spec.ts src/push/push.module.ts src/reset/reset.module.ts src/security7-fix-20261221.spec.ts src/seed.ts src/semantic2-stage3-fix-20261221.spec.ts src/service-requests/service-requests.module.ts test/milestone1-slice.e2e-spec.ts tools/move-sensitive-photos.js eslint.config.mjs -f json -o /tmp/eslint-chain-backend.json
+          echo "chain backend exit=$?"
+          cd ..
+          backend/node_modules/.bin/eslint frontend/sw.js load/failure.mjs perf-evidence/load.mjs tools/check-screen-registry.mjs tools/chromium-ux.mjs tools/i18n-coverage.mjs tools/run-frontend-harnesses.mjs -f json -o /tmp/eslint-chain-root.json
+          echo "chain root exit=$?"
+          node -e '
+            const fs=require("fs"); let e=0,w=0,n=0;
+            for (const f of ["/tmp/eslint-chain-backend.json","/tmp/eslint-chain-root.json"]) { const r=JSON.parse(fs.readFileSync(f,"utf8")); n+=r.length; for(const x of r){e+=x.errorCount;w+=x.warningCount; for(const m of x.messages) console.log("CHAIN_PROBLEM",x.filePath,m.line,m.ruleId,m.message);} }
+            console.log(`ESLINT_CHAIN errors=${e} warnings=${w} problems=${e+w} files=${n}`);
+            if(e+w>0) process.exit(1);
+          '
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: lint-count
+          path: |
+            /tmp/eslint-backend.json
+            /tmp/eslint-root.json
+            /tmp/lint-summary.txt
+            /tmp/inline-lint.log
+          retention-days: 3
+          if-no-files-found: ignore
+  tsc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: backend
+      - name: tsc full (incl specs) + build config, counted
+        working-directory: backend
+        run: |
+          set +e
+          export NODE_OPTIONS='--max-old-space-size=6144'
+          ./node_modules/.bin/tsc --noEmit -p tsconfig.json > /tmp/tsc-full.log 2>&1; echo "tsc-full exit=$?"
+          echo "TSC_FULL errors=$(grep -cE 'error TS[0-9]+' /tmp/tsc-full.log || true)"
+          grep -oE 'error TS[0-9]+' /tmp/tsc-full.log | sort | uniq -c | sort -rn | head -n 15
+          grep -E 'error TS[0-9]+' /tmp/tsc-full.log | cut -d'(' -f1 | sort | uniq -c | sort -rn | head -n 25
+          ./node_modules/.bin/tsc --noEmit -p tsconfig.build.json > /tmp/tsc-build.log 2>&1; echo "tsc-build exit=$?"
+          echo "TSC_BUILD errors=$(grep -cE 'error TS[0-9]+' /tmp/tsc-build.log || true)"
+          head -n 50 /tmp/tsc-build.log
+          # chain files in tsc-full log
+          echo "TSC_CHAIN_HITS:"; grep -E '^(src/(admin/admin\.module|backup/backup-restore|catalog/catalog\.module|commerce/commerce\.module|coverage-screens-fix-frontend\.spec|coverage-seed\.spec|depths-fix-20261221\.spec|finance/finance\.module|jobs/jobs\.module|offline-queue\.spec|ops/ops\.module|people/people\.module|people/subscription-scheduler\.service|phase3-team-c-scale\.spec|push/push\.module|reset/reset\.module|security7-fix-20261221\.spec|seed|semantic2-stage3-fix-20261221\.spec|service-requests/service-requests\.module)\.ts)' /tmp/tsc-full.log | head -n 50; echo "chain hits count=$(grep -cE '^(src/(admin/admin\.module|backup/backup-restore|catalog/catalog\.module|commerce/commerce\.module|coverage-screens-fix-frontend\.spec|coverage-seed\.spec|depths-fix-20261221\.spec|finance/finance\.module|jobs/jobs\.module|offline-queue\.spec|ops/ops\.module|people/people\.module|people/subscription-scheduler\.service|phase3-team-c-scale\.spec|push/push\.module|reset/reset\.module|security7-fix-20261221\.spec|seed|semantic2-stage3-fix-20261221\.spec|service-requests/service-requests\.module)\.ts)' /tmp/tsc-full.log || true)"
+          test ! -s /tmp/tsc-build.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: tsc-logs
+          path: |
+            /tmp/tsc-full.log
+            /tmp/tsc-build.log
+          retention-days: 3
+          if-no-files-found: ignore
+  jest-affected:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OWNER_PASSWORD: ci-owner-pass-123
+      SEED_DEFAULT_PASSWORD: ci-seed-pass-123
+      JWT_SECRET: ci-jwt-secret-0123456789abcdef0123456789
+      DB_PASSWORD: ci-db-pass
+      LEGACY_EMAIL: legacy-ci@example.com
+      LEGACY_PASSWORD: ci-legacy-pass-123
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --ignore-scripts && npm rebuild bcrypt @parcel/watcher
+        working-directory: backend
+      - name: Jest affected spec files in chain
+        working-directory: backend
+        run: |
+          set +e
+          NODE_OPTIONS='--experimental-vm-modules --max-old-space-size=4096' TZ=Africa/Cairo ./node_modules/.bin/jest --maxWorkers=2 coverage-screens-fix-frontend.spec coverage-seed.spec depths-fix-20261221.spec offline-queue.spec phase3-team-c-scale.spec security7-fix-20261221.spec semantic2-stage3-fix-20261221.spec 2>&1 | tee /tmp/jest-affected.log
+          ec=${PIPESTATUS[0]}; echo "jest-affected exit=$ec"
+          grep -E '^(Test Suites|Tests):' /tmp/jest-affected.log
+          exit $ec
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: jest-affected-log
+          path: /tmp/jest-affected.log
+          retention-days: 3
+          if-no-files-found: ignore
