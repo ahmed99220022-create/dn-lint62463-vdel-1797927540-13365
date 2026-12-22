@@ -54,7 +54,7 @@ jobs:
             console.log(`ESLINT_CHAIN errors=${e} warnings=${w} problems=${e+w} files=${n}`);
             if(e+w>0) process.exit(1);
           '
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: lint-count
@@ -93,7 +93,7 @@ jobs:
           # chain files in tsc-full log
           echo "TSC_CHAIN_HITS:"; grep -E '^(src/(admin/admin\.module|backup/backup-restore|catalog/catalog\.module|commerce/commerce\.module|coverage-screens-fix-frontend\.spec|coverage-seed\.spec|depths-fix-20261221\.spec|finance/finance\.module|jobs/jobs\.module|offline-queue\.spec|ops/ops\.module|people/people\.module|people/subscription-scheduler\.service|phase3-team-c-scale\.spec|push/push\.module|reset/reset\.module|security7-fix-20261221\.spec|seed|semantic2-stage3-fix-20261221\.spec|service-requests/service-requests\.module)\.ts)' /tmp/tsc-full.log | head -n 50; echo "chain hits count=$(grep -cE '^(src/(admin/admin\.module|backup/backup-restore|catalog/catalog\.module|commerce/commerce\.module|coverage-screens-fix-frontend\.spec|coverage-seed\.spec|depths-fix-20261221\.spec|finance/finance\.module|jobs/jobs\.module|offline-queue\.spec|ops/ops\.module|people/people\.module|people/subscription-scheduler\.service|phase3-team-c-scale\.spec|push/push\.module|reset/reset\.module|security7-fix-20261221\.spec|seed|semantic2-stage3-fix-20261221\.spec|service-requests/service-requests\.module)\.ts)' /tmp/tsc-full.log || true)"
           test ! -s /tmp/tsc-build.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: tsc-logs
@@ -130,7 +130,7 @@ jobs:
           ec=${PIPESTATUS[0]}; echo "jest-affected exit=$ec"
           grep -E '^(Test Suites|Tests):' /tmp/jest-affected.log
           exit $ec
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: jest-affected-log
